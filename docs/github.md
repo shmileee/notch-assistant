@@ -23,7 +23,7 @@ Configure SSO to authorize it for your organization. If `gh` is logged in to tha
 
 ## What's listed
 
-A switch at the top picks one of two lists:
+A switch at the top picks one of two lists, and so does a sideways two-finger swipe over them:
 
 - **Your pull requests:** open ones, and closed ones while something on them is unread. Comments, reviews,
   merges and closes, and reactions to your pull request or to your comments, by anyone but you, are what

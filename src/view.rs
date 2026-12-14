@@ -6,7 +6,7 @@
 use chrono::{Duration, Timelike};
 use crate::time::Time;
 use rune::tok::TextStyle;
-use rune::{Color, Cx, El, ScrollSpec, Spring, Transition, Tx, col, el, row, spacer, text};
+use rune::{Color, Cx, El, ScrollSpec, Spring, Transition, Tx, WheelEvent, col, el, row, spacer, text};
 
 use crate::agenda::{self, Day, Focus, Join, Reply};
 use crate::island::{self, Event};
@@ -491,7 +491,7 @@ fn list_row(key: String, unread: usize, color: Color, title: &str, detail: Strin
     let marker = if new { badge(unread, color) } else { el().size(16.0, 16.0) };
     row().key(key).hit().w_full().h(ROW).gap(10.0).items_center().px(12.0).radius(12.0)
         .fill(WHITE.alpha(if new { 0.1 } else { 0.05 })).hover(WHITE.alpha(0.15))
-        .on_press_tx(open)
+        .on_press(open)
         .child(marker)
         .child(col().grow(1.0).min_w(0.0).gap(3.0)
             .child(label(title, 13.0, 600.0, if new { WHITE } else { WHITE.alpha(0.8) }).truncate())
@@ -519,13 +519,13 @@ fn pull_list(s: &State) -> El {
         .child(tab("view-reviews", "To review", s.pulls == PullView::Reviews, unread_reviews(s), purple(), |s| s.pulls = PullView::Reviews));
     let list = unread_list(key, switch, any_unread, State::mark_pulls_read, rows, empty);
     let note = gh.data.trouble.first().map(|t| (t, amber())).or_else(|| gh.data.limits.first().map(|l| (l, dim())));
-    match note {
-        Some((note, color)) => col().w_full().gap(6.0).child(list)
-            .child(row().key("note").w_full().gap(6.0).items_center().px(2.0)
-                .child(el().size(6.0, 6.0).radius(3.0).fill(color))
-                .child(label(note, 11.0, 500.0, dim()).shrink().truncate())),
-        None => list,
+    let mut c = col().w_full().gap(6.0).on_wheel(|s: &mut State, e: WheelEvent, tx: &mut Tx| s.swipe_pulls(&e, tx)).child(list);
+    if let Some((note, color)) = note {
+        c = c.child(row().key("note").w_full().gap(6.0).items_center().px(2.0)
+            .child(el().size(6.0, 6.0).radius(3.0).fill(color))
+            .child(label(note, 11.0, 500.0, dim()).shrink().truncate()));
     }
+    c
 }
 
 fn pull_row(p: &Pull, unread: &[&Activity], now: Time) -> El {
@@ -650,7 +650,7 @@ fn focus_card(day: &Day, now: Time) -> El {
     if let Some(join) = &e.join {
         let key = e.key();
         c = c.child(el().key("join").hit().w_full().h(28.0).radius(14.0).fill(WHITE).hover(WHITE.alpha(0.85)).center()
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| s.join(&key, tx))
+            .on_press(move |s: &mut State, tx: &mut Tx| s.join(&key, tx))
             .child(label(format!("Join {}", join.service), 12.0, 700.0, BLACK)));
     }
     c
@@ -703,7 +703,7 @@ fn event_row(e: &agenda::Event, now: Time, today: bool) -> El {
     let joinable = today && (ongoing || e.start - now <= agenda::countdown());
     if let (true, Some(Join { service, .. })) = (joinable, &e.join) {
         r = r.child(row().key(format!("join-{key}")).hit().px(9.0).h(22.0).radius(11.0).items_center().fill(color.alpha(0.2)).hover(color.alpha(0.35))
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| s.join(&key, tx))
+            .on_press(move |s: &mut State, tx: &mut Tx| s.join(&key, tx))
             .child(label(if service.len() <= 5 { format!("Join {service}") } else { "Join".to_string() }, 11.0, 650.0, WHITE)));
     }
     r

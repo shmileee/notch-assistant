@@ -2,7 +2,7 @@
 //!
 //! `cargo run --release` puts it at the top of whichever display the pointer is on. Headless stills, with no window:
 //! `cargo run -- --scene open --snap snaps/open.png` (scenes: collapsed, open, incidents,
-//! offhours, pulls, reviews, linear, calendar, peek, soon).
+//! offhours, pulls, reviews, linear, calendar, busy, peek, soon).
 //!
 //! Open, the panel has a sidebar of integrations (FireHydrant, GitHub, Linear, Calendar) and
 //! shows the selected one's data beside it.
@@ -27,6 +27,7 @@ mod pulls;
 mod read;
 mod settings;
 mod store;
+mod swipe;
 mod time;
 mod view;
 mod wake;
@@ -95,6 +96,7 @@ pub struct State {
     pub section: Section,
     pub fire: FireView,
     pub pulls: PullView,
+    pub swipe: swipe::Swipe,
     /// The latest fetch (or the mock), and what the view shows from it at `snap.now`.
     pub data: Data,
     pub snap: Snapshot,
@@ -213,6 +215,7 @@ fn init() -> State {
         section: Section::FireHydrant,
         fire: FireView::OnCall,
         pulls: PullView::Yours,
+        swipe: swipe::Swipe::default(),
         snap: Snapshot::build(&data, now()),
         data,
         results: None,
@@ -514,6 +517,26 @@ impl State {
         gh.read.mark_all(list.iter().filter_map(|p| Some((p.id.as_str(), p.activity.last()?.at))));
     }
 
+    /// A sideways swipe over the GitHub section switches between its two lists.
+    pub fn swipe_pulls(&mut self, e: &rune::WheelEvent, tx: &mut Tx) -> bool {
+        match self.swipe.step(e) {
+            swipe::Use::Pass => false,
+            swipe::Use::Take => {
+                tx.live_only();
+                true
+            }
+            swipe::Use::Switch(flip) => {
+                self.pulls = if flip == swipe::Flip::Left { PullView::Reviews } else { PullView::Yours };
+                true
+            }
+            // Declining would only bubble it up past the list: the list sits inside this handler.
+            swipe::Use::GiveBack => {
+                tx.release_wheel_owner();
+                false
+            }
+        }
+    }
+
     /// Opening the panel from a peek goes to what it showed.
     pub fn follow_peek(&mut self) {
         let Some(peek) = &self.peek else { return };
@@ -554,13 +577,14 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     // The overlay follows the pointer between displays; reshape the island to the notch (real
     // or virtual) of the display it's now on, without animating the jump.
+    let mut jumped = false;
     if !s.frozen {
         OVERLAY.with(|o| if let Some(overlay) = o.borrow().as_ref() { s.anchor.keep(overlay) });
         let geo = notch::under_pointer();
         if geo != s.geo {
             eprintln!("notch: {geo:?}");
             s.geo = geo;
-            tx.instant();
+            jumped = true;
             changed = true;
         }
     }
@@ -613,6 +637,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         // returns false and draws nothing.
         tx.wake_after(Duration::from_secs(1));
     }
+    // Rune lands a change no input caused at once, and the island opens, closes and peeks on
+    // timers and fetches: ask for its spring.
+    if jumped { tx.instant(); } else if changed { tx.animated(); }
     changed
 }
 
@@ -639,6 +666,15 @@ fn spec() -> AppSpec<State> {
             ("reviews", |s| { freeze(s, scene_time(10, 14, 5)); s.island = Island::Open; s.section = Section::GitHub; s.pulls = PullView::Reviews; }),
             ("linear", |s| { freeze(s, scene_time(10, 14, 5)); s.island = Island::Open; s.section = Section::Linear; }),
             ("calendar", |s| { freeze(s, scene_time(10, 14, 5)); s.island = Island::Open; s.section = Section::Calendar; }),
+            ("busy", |s| {
+                freeze(s, scene_time(10, 14, 5));
+                (s.island, s.section) = (Island::Open, Section::Calendar);
+                let standup = s.calendar.data.events[2].clone();
+                for (i, (title, h, m)) in [("Design review", 14, 30), ("Hiring sync", 15, 0), ("Vendor call", 15, 0), ("Capacity planning", 16, 30), ("Release go/no-go", 17, 0)].into_iter().enumerate() {
+                    let start = scene_time(10, h, m);
+                    s.calendar.data.events.push(agenda::Event { id: format!("busy-{i}"), title: title.into(), start, end: start + chrono::Duration::minutes(30), ..standup.clone() });
+                }
+            }),
             ("peek", |s| {
                 freeze(s, scene_time(10, 14, 5));
                 let (pull, a) = (&s.github.data.list[0], &s.github.data.list[0].activity[1]);
@@ -811,7 +847,7 @@ fn main() {
         // Settings: an ordinary window, hidden until opened from the panel.
         let spec = AppSpec { setup: Some(settings::setup), poll: Some(settings::poll),
             ..AppSpec::new("Notch assistant settings", demo::SETTINGS_SIZE, || settings::Settings::new(None), settings::view) };
-        let options = rune::WindowOptions { visible: false, min_size: Some((560.0, 420.0)), ..Default::default() };
+        let options = rune::WindowOptions::default().visible(false).min_size((560.0, 420.0));
         let options = match (demo::on(), builtin) {
             // Demo: centred on the notched display, below the panel, above the backdrop.
             (true, Some(d)) => {
@@ -819,12 +855,12 @@ fn main() {
                 let width = (d.size.0 as f64 / d.scale) as f32;
                 let rect = OverlayPlacement::Rect { x: (width - w) / 2.0, y: demo::SETTINGS_TOP, width: w, height: h };
                 SETTINGS_PLACE.with(|p| *p.borrow_mut() = Some((DisplayTarget::Native(d.native_id().unwrap()), rect)));
-                options.macos(rune::MacWindowOptions::default().level(demo::SETTINGS_LEVEL))
+                options.macos(|m| m.level(demo::SETTINGS_LEVEL))
             }
-            _ => options.into(),
+            _ => options,
         };
         let mut settings_spec = WindowSpec::new("settings", spec).state(settings::Settings::new(Some(overlay.clone())))
-            .configured_options(options);
+            .options(options);
         // ⌘Q while Settings is in front (the panel never takes key focus, so it can't get ⌘Q).
         let quit_key = "cmd+q".parse().expect("a valid shortcut");
         settings_spec.app = settings_spec.app.menu_item(rune::MenuItem::new("Quit Notch Assistant", |_, tx: &mut Tx| tx.quit()).key_equivalent(quit_key));
@@ -833,7 +869,7 @@ fn main() {
         SETTINGS.with(|s| *s.borrow_mut() = Some(settings_app));
         if std::env::var_os("NOTCH_OPEN_SETTINGS").is_some() { open_settings(); }
         // The headless tools snapshot this (never shown) window with the same view and scenes.
-        vec![WindowSpec::from_app("notch", app).options(rune::WindowOptions { transparent: true, ..Default::default() })]
+        vec![WindowSpec::from_app("notch", app).options(rune::WindowOptions::default().transparent(true))]
     });
 }
 

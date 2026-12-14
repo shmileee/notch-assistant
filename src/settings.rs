@@ -280,7 +280,7 @@ pub fn view(s: &Settings, cx: &mut Cx<Settings>) -> El {
         };
         let mut input = TextInput::new(&s.edits[index]).placeholder(placeholder).width(Some(440.0))
             .on_edit(move |s: &mut Settings| &mut s.edits[index])
-            .on_submit(|s: &mut Settings, tx| s.save(tx));
+            .on_submit(|s: &mut Settings, tx: &mut Tx| s.save(tx));
         if matches!(f.kind, FieldKind::Secret) { input = input.secure(); }
         let mut block = col().gap(6.0)
             .child(row().gap(8.0).items_center()
@@ -297,10 +297,10 @@ pub fn view(s: &Settings, cx: &mut Cx<Settings>) -> El {
     let has_secret = s.saved.iter().any(|b| *b);
     let mut actions = row().gap(8.0).items_center();
     if i.fields.iter().any(|f| !matches!(f.kind, FieldKind::Permission(_))) {
-        actions = actions.child(Button::new("Save").variant(ButtonVariant::Contrast).on_press_tx(|s: &mut Settings, tx| s.save(tx)).build(&k).key("save"));
+        actions = actions.child(Button::new("Save").variant(ButtonVariant::Contrast).on_press(|s: &mut Settings, tx: &mut Tx| s.save(tx)).build(&k).key("save"));
     }
     actions = actions
-        .child(Button::new("Test connection").variant(ButtonVariant::Outline).on_press_tx(|s: &mut Settings, tx| s.test(tx)).build(&k).key("test"));
+        .child(Button::new("Test connection").variant(ButtonVariant::Outline).on_press(|s: &mut Settings, tx: &mut Tx| s.test(tx)).build(&k).key("test"));
     if has_secret {
         actions = actions.child(spacer()).child(Button::new("Remove key").variant(ButtonVariant::Danger).on_press(|s: &mut Settings| s.remove_secrets()).build(&k).key("remove"));
     }

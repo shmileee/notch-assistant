@@ -7,8 +7,8 @@ license = "MIT"
 
 [dependencies]
 # Rune is pre-release: pin a rev of `dev` (it is never rewritten).
-rune = { git = "https://github.com/anomalyco/rune", rev = "70eff81165e9854834a75f17753edb6c96ab2ab7" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "70eff81165e9854834a75f17753edb6c96ab2ab7" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 ureq = { version = "2", features = ["json", "proxy-from-env"] }
 # The agent's TLS config: ureq's own roots plus the Keychain's (see src/net.rs).
@@ -26,3 +26,12 @@ block2 = "0.5.1"
 
 [profile.release]
 debug = false
+
+# Rune's forks of these, at Rune's rev: Cargo doesn't apply a dependency's patches. Rune's own
+# Cargo.toml lists the current set.
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }

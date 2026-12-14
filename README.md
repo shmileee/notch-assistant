@@ -30,7 +30,7 @@ The open panel has a sidebar of integrations, each with its count; pick one and 
   - **On-call:** who is primary and secondary now, your current shift with time left, your next shift,
     and a five-week rotation strip like FireHydrant's month view.
   - **Incidents:** the team's open incidents with severity, status, age and commander.
-- **GitHub**, with a switch between:
+- **GitHub**, with a switch (or a sideways two-finger swipe) between:
   - **Your pull requests:** unread first: who commented, reviewed, reacted to your comment or merged it
     since you last looked, with checks and review state. "Ready to merge" marks the ones GitHub would
     merge now.
@@ -128,8 +128,8 @@ access in Settings › Calendar. What it shows and what to do when macOS asks ag
 ```sh
 cargo run --release                                        # run it (quit the installed copy first; a second copy quits)
 cargo test
-cargo run -- --scene open --snap snaps/open.png           # scenes: collapsed, open, incidents, offhours, pulls, reviews, linear, calendar, peek, soon
-cargo run -- --scene collapsed --script scripts/hover.json --snap mid.png --at 0.75
+cargo run -- --scene open --snap snaps/open.png           # scenes: collapsed, open, incidents, offhours, pulls, reviews, linear, calendar, busy, peek, soon
+cargo run -- --window notch --scene collapsed --script scripts/hover.json --snap mid.png --at 0.75   # a script reaches the panel only with --window notch
 ```
 
 Scenes and demo mode use the mock with the clock pinned to Tue 10 Nov 2026, 14:05, so images are
