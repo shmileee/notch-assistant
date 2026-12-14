@@ -153,6 +153,9 @@ pub fn until(d: Duration) -> String {
     if m < 60 { format!("{m}m") } else { crate::oncall::span(Duration::minutes(m)) }
 }
 
+/// Text on one line: titles and addresses keep the line breaks typed into them.
+pub fn flat(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ") }
+
 /// How long a meeting lasts: "45m", "1h", "1h 30m".
 pub fn length(d: Duration) -> String {
     let m = d.num_minutes().max(0);
@@ -274,6 +277,13 @@ pub fn mock(now: Time) -> Agenda {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_typed_on_several_lines_reads_as_one() {
+        assert_eq!(flat("Design review\nRoom 4"), "Design review Room 4");
+        assert_eq!(flat("  Vendor call\r\n\r\n  with   Acme \t"), "Vendor call with Acme");
+        assert_eq!(flat(""), "");
+    }
 
     fn at(d: u32, h: u32, m: u32) -> Time { time::at(2026, 11, d, h, m) }
     fn titles(list: &[&Event]) -> Vec<String> { list.iter().map(|e| e.title.clone()).collect() }

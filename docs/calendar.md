@@ -35,7 +35,8 @@ Once you turn it back on there, the panel notices within a minute.
 - **The rest of today, then tomorrow.** Meetings you answered "maybe" or haven't answered are dimmed and
   say so. A meeting that is on now or starts soon gets its own Join button.
 - **All-day events** at the top, and **today on a timeline** at the bottom, with a line at the current
-  time.
+  time. The top has room for two all-day events; the rest are listed after today's meetings, and a
+  click on "+N" scrolls to them.
 - **Not shown:** meetings you declined and meetings that were cancelled.
 
 A click on a meeting opens it in the Calendar app. macOS doesn't document the link for that, so when it

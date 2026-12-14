@@ -250,23 +250,20 @@ fn event(e: &EKEvent) -> Option<Event> {
         let (link, location, notes) = (text(e.URL().and_then(|u| u.absoluteString())), text(e.location()), text(e.notes()));
         Some(Event {
             id: e.calendarItemIdentifier().to_string(),
-            title: flat(&text(title)),
+            title: agenda::flat(&text(title)),
             start: local(&*start?),
             end: local(&*end?),
             all_day: e.isAllDay(),
             calendar,
             color,
             join: agenda::join_link([link.as_str(), location.as_str(), notes.as_str()]),
-            location: flat(&location),
+            location: agenda::flat(&location),
             reply,
             free: e.availability() == EKEventAvailability::Free,
             mine,
         })
     }
 }
-
-/// Titles and addresses keep the line breaks typed into them, and a row shows one line.
-fn flat(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ") }
 
 /// Your answer, from your own entry among the attendees; `None` when you declined.
 fn reply(status: Option<EKParticipantStatus>) -> Option<Reply> {
@@ -317,13 +314,6 @@ mod tests {
         assert!(mine(true, true, false));
         assert!(mine(true, false, true), "the organizer isn't always among the guests");
         assert!(!mine(true, false, false), "a colleague's meeting on a shared calendar");
-    }
-
-    #[test]
-    fn a_title_typed_on_several_lines_reads_as_one() {
-        assert_eq!(flat("Design review\nRoom 4"), "Design review Room 4");
-        assert_eq!(flat("  Vendor call\r\n\r\n  with   Acme \t"), "Vendor call with Acme");
-        assert_eq!(flat(""), "");
     }
 
     #[test]

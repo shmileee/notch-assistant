@@ -58,6 +58,21 @@ const SPRING: Spring = Spring::new(0.42, 0.22);
 fn t(size: f32, weight: f32) -> TextStyle { TextStyle::new(size, weight) }
 fn label(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El { text(s.into()).font(t(size, weight)).color(color) }
 fn caps(s: &str) -> El { text(s.to_uppercase()).font(t(10.0, 650.0).tracking(0.6)).color(dim()) }
+/// One line of text from outside, cut short to fit.
+fn line(s: &str, size: f32, weight: f32, color: Color) -> El { label(agenda::flat(s), size, weight, color).truncate() }
+
+/// `list`, in a viewport `max` tall that scrolls once the list is taller.
+fn scrolls(key: &'static str, list: El, height: f32, max: f32) -> El {
+    if height <= max { return list; }
+    col().key(key).w_full().h(max).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(10.0).child(list)
+}
+
+/// A bar filled `done` (0 to 1) of the way across the width it's given.
+fn progress(key: &'static str, done: f32, color: Color) -> El {
+    row().key(key).w_full().h(6.0).radius(3.0).fill(faint())
+        .child(el().h_full().min_w(6.0).grow(done).radius(3.0).fill(color))
+        .child(el().grow(1.0 - done))
+}
 
 fn role_color(role: Role) -> Color { match role { Role::Primary => green(), Role::Secondary => amber() } }
 
@@ -156,8 +171,8 @@ fn collapsed(s: &State, peek: Option<&Peek>) -> El {
                     .child(label(text, 10.5, 700.0, ink(*color))),
             })
             .child(col().grow(1.0).min_w(0.0).gap(2.0)
-                .child(label(&peek.headline, 12.5, 600.0, WHITE).truncate())
-                .child(label(&peek.detail, 11.5, 500.0, dim()).truncate())));
+                .child(line(&peek.headline, 12.5, 600.0, WHITE))
+                .child(line(&peek.detail, 11.5, 500.0, dim()))));
     }
     c
 }
@@ -183,7 +198,7 @@ fn expanded(s: &State) -> El {
 
 fn notice(title: &str, detail: Option<&str>) -> El {
     let mut c = card().w_full().child(label(title, 14.0, 600.0, WHITE));
-    if let Some(d) = detail { c = c.child(label(d, 12.0, 500.0, dim()).wrap()); }
+    if let Some(d) = detail { c = c.child(label(d, 12.0, 500.0, dim()).max_lines(4)); }
     c
 }
 
@@ -348,8 +363,8 @@ fn person(shift: &Shift, me: &str) -> El {
 
 fn now_card(s: &State) -> El {
     let snap = &s.snap;
-    let mut c = card().child(row().w_full().items_center().child(caps("On call now")).child(spacer())
-        .child(label(&snap.team, 11.0, 500.0, dim())));
+    let mut c = card().child(row().w_full().gap(8.0).items_center().child(caps("On call now")).child(spacer())
+        .child(line(&snap.team, 11.0, 500.0, dim()).shrink()));
     match (&snap.primary, &snap.secondary) {
         (None, None) => {
             c = c.child(label("Off hours: nobody is on shift", 13.0, 500.0, dim()));
@@ -378,13 +393,12 @@ fn you_card(s: &State) -> El {
             c = c.child(row().gap(8.0).items_center()
                     .child(el().size(8.0, 8.0).radius(4.0).fill(color))
                     .child(label(format!("You're on call · {}", shift.role.label()), 15.0, 650.0, WHITE)))
-                .child(label(match snap.mine_rotation_end.filter(|end| *end > shift.end) {
+                .child(line(&match snap.mine_rotation_end.filter(|end| *end > shift.end) {
                     // Daily shifts: today's time left, and when the rotation as a whole ends.
                     Some(end) => format!("{} left today · rotation ends {}", span(shift.end - snap.now), when(end)),
                     None => format!("{} left · ends {}", span(shift.end - snap.now), when(shift.end)),
                 }, 12.0, 500.0, dim()))
-                .child(el().key("progress").w_full().h(6.0).radius(3.0).fill(faint())
-                    .child(el().h_full().w((done * 260.0).max(6.0)).radius(3.0).fill(color)));
+                .child(progress("progress", done, color));
         }
         None => {
             c = c.child(row().gap(8.0).items_center()
@@ -395,7 +409,7 @@ fn you_card(s: &State) -> El {
     if let Some(next) = &snap.mine_next {
         c = c.child(row().gap(6.0).items_center()
             .child(label("Next", 12.0, 500.0, dim()))
-            .child(label(format!("{} · {}", next.role.label(), when(next.start)), 12.0, 600.0, role_color(next.role)))
+            .child(line(&format!("{} · {}", next.role.label(), when(next.start)), 12.0, 600.0, role_color(next.role)).shrink())
             .child(label(format!("in {}", span(next.start - snap.now)), 12.0, 500.0, dim())));
     }
     c
@@ -427,14 +441,22 @@ fn weeks(snap: &Snapshot) -> El {
     strip
 }
 
+/// Incident rows, and the most the list shows before it scrolls.
+const INCIDENT_ROW: f32 = 58.0;
+const INCIDENT_GAP: f32 = 8.0;
+const INCIDENTS: usize = 3;
+
 fn incidents(s: &State) -> El {
     let snap = &s.snap;
-    let mut list = col().w_full().gap(8.0);
+    let mut list = col().w_full().gap(INCIDENT_GAP);
     if snap.incidents.is_empty() {
         list = list.child(label("No open incidents", 13.0, 500.0, dim()));
     }
     for inc in &snap.incidents { list = list.child(incident(inc, snap.now - inc.started, &snap.me)); }
-    col().w_full().gap(10.0).child(caps(&format!("Open incidents · {}", snap.team))).child(list)
+    let height = |n: usize| n as f32 * INCIDENT_ROW + n.saturating_sub(1) as f32 * INCIDENT_GAP;
+    col().w_full().gap(10.0)
+        .child(caps(&format!("Open incidents · {}", snap.team)).truncate())
+        .child(scrolls("list-incidents", list, height(snap.incidents.len()), height(INCIDENTS)))
 }
 
 fn incident(inc: &Incident, age: Duration, me: &str) -> El {
@@ -450,11 +472,11 @@ fn incident(inc: &Incident, age: Duration, me: &str) -> El {
         Some((initials, _)) => initials.clone(),
         None => "unassigned".to_string(),
     };
-    row().w_full().gap(12.0).items_center().padding(12.0).radius(14.0).fill(WHITE.alpha(0.07))
+    row().w_full().h(INCIDENT_ROW).gap(12.0).items_center().px(12.0).radius(14.0).fill(WHITE.alpha(0.07))
         .child(row().px(8.0).h(22.0).radius(6.0).items_center().fill(color.alpha(0.2)).child(label(sev, 11.0, 700.0, color)))
         .child(col().grow(1.0).min_w(0.0).gap(3.0)
-            .child(label(&inc.title, 13.0, 600.0, WHITE).truncate())
-            .child(label(format!("{} · {} ago · commander {}", inc.status, span(age), commander), 11.5, 500.0, dim())))
+            .child(line(&inc.title, 13.0, 600.0, WHITE))
+            .child(line(&format!("{} · {} ago · commander {}", inc.status, span(age), commander), 11.5, 500.0, dim())))
         .child(match &inc.commander {
             Some((initials, id)) => avatar(initials, 24.0, (id == me).then_some(WHITE)),
             None => el().size(24.0, 24.0),
@@ -473,16 +495,12 @@ fn unread_list(key: &'static str, title: El, any_unread: bool, mark_all: fn(&mut
             .on_press(mark_all)
             .child(label("Mark all read", 11.0, 600.0, dim())));
     }
+    let height = |n: usize| n as f32 * ROW + n.saturating_sub(1) as f32 * ROW_GAP;
     let count = rows.len();
     let mut list = col().w_full().gap(ROW_GAP);
     if rows.is_empty() { list = list.child(label(empty, 13.0, 500.0, dim())); }
     for r in rows { list = list.child(r); }
-    let shown = count.min(ROWS) as f32;
-    let height = (shown * ROW + (shown - 1.0).max(0.0) * ROW_GAP).max(20.0);
-    let list = if count > ROWS {
-        col().key(key).w_full().h(height).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(10.0).child(list)
-    } else { list };
-    col().w_full().gap(8.0).child(header).child(list)
+    col().w_full().gap(8.0).child(header).child(scrolls(key, list, height(count), height(ROWS)))
 }
 
 /// `color` is the unread count's: the integration's when it counts, grey when it doesn't.
@@ -494,13 +512,16 @@ fn list_row(key: String, unread: usize, color: Color, title: &str, detail: Strin
         .on_press(open)
         .child(marker)
         .child(col().grow(1.0).min_w(0.0).gap(3.0)
-            .child(label(title, 13.0, 600.0, if new { WHITE } else { WHITE.alpha(0.8) }).truncate())
-            .child(label(detail, 11.5, 500.0, if new { WHITE.alpha(0.7) } else { dim() }).truncate()))
+            .child(line(title, 13.0, 600.0, if new { WHITE } else { WHITE.alpha(0.8) }))
+            .child(line(&detail, 11.5, 500.0, if new { WHITE.alpha(0.7) } else { dim() })))
         .child(right)
 }
 
+/// How wide a chip beside a row's title grows: a team or a state can be named at length.
+const CHIP_W: f32 = 160.0;
+
 fn chip(text: &str, color: Color) -> El {
-    row().px(8.0).h(20.0).radius(10.0).items_center().fill(color.alpha(0.18)).child(label(text, 11.0, 600.0, color))
+    row().px(8.0).h(20.0).max_w(CHIP_W).radius(10.0).items_center().fill(color.alpha(0.18)).child(line(text, 11.0, 600.0, color).shrink())
 }
 
 /// Your pull requests or those you're asked to review, unread first. A click opens one at its
@@ -523,7 +544,7 @@ fn pull_list(s: &State) -> El {
     if let Some((note, color)) = note {
         c = c.child(row().key("note").w_full().gap(6.0).items_center().px(2.0)
             .child(el().size(6.0, 6.0).radius(3.0).fill(color))
-            .child(label(note, 11.0, 500.0, dim()).shrink().truncate()));
+            .child(line(note, 11.0, 500.0, dim()).shrink()));
     }
     c
 }
@@ -599,12 +620,18 @@ fn agenda_view(s: &State) -> El {
     let mut header = row().w_full().h(22.0).gap(6.0).items_center()
         .child(caps(&if left > 0 { format!("Today · {left} left") } else { "Today".to_string() }))
         .child(spacer());
-    for e in day.all_day.iter().take(2) {
+    for e in day.all_day.iter().take(ALL_DAY_CHIPS) {
         header = header.child(row().gap(5.0).items_center().px(8.0).h(20.0).max_w(170.0).radius(10.0).fill(rgb(e.color).alpha(0.18))
             .child(el().size(6.0, 6.0).radius(3.0).fill(rgb(e.color)))
-            .child(label(&e.title, 11.0, 600.0, WHITE.alpha(0.85)).shrink().truncate()));
+            .child(line(&e.title, 11.0, 600.0, WHITE.alpha(0.85)).shrink()));
     }
-    if day.all_day.len() > 2 { header = header.child(label(format!("+{}", day.all_day.len() - 2), 11.0, 600.0, dim())); }
+    if let Some(last) = day.all_day.get(ALL_DAY_CHIPS..).and_then(|more| more.last()) {
+        // The rest are listed beside the focus card, below today's meetings: this scrolls to them.
+        let last = format!("event-{}", last.key());
+        header = header.child(row().key("more-all-day").hit().px(6.0).h(20.0).radius(10.0).items_center().hover(WHITE.alpha(0.12))
+            .on_press(move |_: &mut State, tx: &mut Tx| tx.scroll_into_view(last.clone()))
+            .child(label(format!("+{}", day.all_day.len() - ALL_DAY_CHIPS), 11.0, 600.0, dim())));
+    }
     col().w_full().gap(10.0)
         .child(header)
         .child(row().w_full().gap(12.0).child(focus_card(&day, now)).child(coming_up(&day, now)))
@@ -612,6 +639,8 @@ fn agenda_view(s: &State) -> El {
 }
 
 const FOCUS_W: f32 = 250.0;
+/// All-day events shown in the header; the rest are listed with the meetings.
+const ALL_DAY_CHIPS: usize = 2;
 
 /// What's unsure about a meeting, as a suffix for its detail line.
 fn answer(e: &agenda::Event) -> &'static str {
@@ -641,11 +670,10 @@ fn focus_card(day: &Day, now: Time) -> El {
             .child(spacer())
             .child(label(when, 11.5, 650.0, color)))
         .child(label(&e.title, 15.0, 650.0, WHITE).max_lines(2))
-        .child(label(format!("{} · {}{}", e.hours(), e.place(), answer(e)), 12.0, 500.0, dim()).truncate());
+        .child(line(&format!("{} · {}{}", e.hours(), e.place(), answer(e)), 12.0, 500.0, dim()));
     if let Focus::Now(_) = focus {
         let done = ((now - e.start).num_seconds() as f32 / (e.end - e.start).num_seconds().max(1) as f32).clamp(0.0, 1.0);
-        c = c.child(el().key("meeting-progress").w_full().h(6.0).radius(3.0).fill(faint())
-            .child(el().h_full().w((done * (FOCUS_W - 28.0)).max(6.0)).radius(3.0).fill(color)));
+        c = c.child(progress("meeting-progress", done, color));
     }
     if let Some(join) = &e.join {
         let key = e.key();
@@ -662,14 +690,17 @@ const DIVIDER: f32 = 18.0;
 /// How tall the list beside the focus card grows before it scrolls.
 const COMING_UP_H: f32 = 170.0;
 
-/// The rest of today's meetings, then tomorrow's.
+/// The rest of today's meetings, the all-day events the header has no room for, then
+/// tomorrow's meetings.
 fn coming_up(day: &Day, now: Time) -> El {
     let mut rows: Vec<El> = day.later.iter().map(|e| event_row(e, now, true)).collect();
     let mut height = rows.len() as f32 * EVENT_ROW;
-    if !day.tomorrow.is_empty() {
-        rows.push(row().key("tomorrow").w_full().h(DIVIDER).px(4.0).items_end().child(caps("Tomorrow")));
-        rows.extend(day.tomorrow.iter().map(|e| event_row(e, now, false)));
-        height += DIVIDER + day.tomorrow.len() as f32 * EVENT_ROW;
+    let more = day.all_day.get(ALL_DAY_CHIPS..).unwrap_or_default();
+    for (key, title, events, today) in [("all-day", "All day", more, true), ("tomorrow", "Tomorrow", &day.tomorrow[..], false)] {
+        if events.is_empty() { continue; }
+        rows.push(row().key(key).w_full().h(DIVIDER).px(4.0).items_end().child(caps(title)));
+        rows.extend(events.iter().map(|e| event_row(e, now, today)));
+        height += DIVIDER + events.len() as f32 * EVENT_ROW;
     }
     if rows.is_empty() {
         return col().grow(1.0).min_w(0.0).pt(4.0).child(label("Nothing else today or tomorrow", 13.0, 500.0, dim()));
@@ -677,30 +708,33 @@ fn coming_up(day: &Day, now: Time) -> El {
     height += (rows.len() - 1) as f32 * EVENT_GAP;
     let mut list = col().w_full().gap(EVENT_GAP);
     for r in rows { list = list.child(r); }
-    let list = if height > COMING_UP_H {
-        col().key("list-calendar").w_full().h(COMING_UP_H).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(10.0).child(list)
-    } else { list };
-    col().grow(1.0).min_w(0.0).child(list)
+    col().grow(1.0).min_w(0.0).child(scrolls("list-calendar", list, height, COMING_UP_H))
 }
 
 fn event_row(e: &agenda::Event, now: Time, today: bool) -> El {
     let color = rgb(e.color);
-    let ongoing = e.covers(now);
+    let ongoing = !e.all_day && e.covers(now);
     let sure = e.reply == Reply::Yes;
+    let (when, length) = match (e.all_day, (e.end - e.start).num_days()) {
+        (true, days) if days > 1 => ("all-day".to_string(), format!("{days} days")),
+        (true, _) => ("all-day".to_string(), String::new()),
+        _ if ongoing => ("now".to_string(), agenda::length(e.end - e.start)),
+        _ => (e.start.format("%H:%M").to_string(), agenda::length(e.end - e.start)),
+    };
     let key = e.key();
     let show = key.clone();
     let mut r = row().key(format!("event-{key}")).hit().w_full().h(EVENT_ROW).gap(10.0).items_center().px(10.0).radius(12.0)
         .fill(WHITE.alpha(0.05)).hover(WHITE.alpha(0.12))
         .on_press(move |s: &mut State| s.show_event(&show))
         .child(col().w(38.0).gap(1.0)
-            .child(label(if ongoing { "now".to_string() } else { e.start.format("%H:%M").to_string() }, 12.0, 650.0, if ongoing { green() } else { WHITE }))
-            .child(label(agenda::length(e.end - e.start), 10.5, 500.0, dim())))
+            .child(label(when, if e.all_day { 10.5 } else { 12.0 }, 650.0, if ongoing { green() } else { WHITE }))
+            .child(label(length, 10.5, 500.0, dim())))
         .child(el().w(3.0).h(26.0).radius(1.5).fill(color.alpha(if sure { 1.0 } else { 0.45 })))
         .child(col().grow(1.0).min_w(0.0).gap(2.0)
-            .child(label(&e.title, 13.0, 600.0, WHITE.alpha(if sure { 0.95 } else { 0.7 })).truncate())
-            .child(label(format!("{}{}", e.place(), answer(e)), 11.5, 500.0, dim()).truncate()));
+            .child(line(&e.title, 13.0, 600.0, WHITE.alpha(if sure { 0.95 } else { 0.7 })))
+            .child(line(&format!("{}{}", e.place(), answer(e)), 11.5, 500.0, dim())));
     // Join only for what's on now or about to start: the focus card has the next one's.
-    let joinable = today && (ongoing || e.start - now <= agenda::countdown());
+    let joinable = today && !e.all_day && (ongoing || e.start - now <= agenda::countdown());
     if let (true, Some(Join { service, .. })) = (joinable, &e.join) {
         r = r.child(row().key(format!("join-{key}")).hit().px(9.0).h(22.0).radius(11.0).items_center().fill(color.alpha(0.2)).hover(color.alpha(0.35))
             .on_press(move |s: &mut State, tx: &mut Tx| s.join(&key, tx))
