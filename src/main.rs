@@ -566,6 +566,8 @@ fn take_results(s: &mut State) -> bool {
     changed
 }
 
+const TICK: rune::WakeKey = rune::WakeKey::new(1);
+
 /// Fires the island's timers and refreshes the data each minute. True only when something
 /// the view shows changed, so an idle island draws nothing.
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
@@ -635,7 +637,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         // Check again in a second: that catches the pointer reaching another display even if
         // nothing else wakes us, and the minute ticking over. A wake that changes nothing
         // returns false and draws nothing.
-        tx.wake_after(Duration::from_secs(1));
+        // Keyed, since unkeyed wakes add up: each poll during an animation would leave a timer
+        // that re-arms itself, and the island would redraw at the display's rate for good.
+        tx.wake_after_key(TICK, Duration::from_secs(1));
     }
     // Rune lands a change no input caused at once, and the island opens, closes and peeks on
     // timers and fetches: ask for its spring.
